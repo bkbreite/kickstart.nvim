@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# CLAUDE_CODE_EXECUTABLE shim for codecompanion / claude-agent-acp.
+#
+# The Claude Agent SDK spawns this script (it is treated as a native binary
+# because it has no .js extension) with the normal Claude Code CLI arguments.
+# We use gnai-claude to mint fresh GNAI proxy credentials, export them into our
+# environment, then exec the real Claude Code CLI so it authenticates against
+# gnai.intel.com instead of AWS Bedrock.
+set -uo pipefail
+
+GNAI="$HOME/.config/dt/extensions/gnai/gnai-claude"
+REAL_CLAUDE="${GNAI_CLAUDE_REAL:-$HOME/.local/bin/claude}"
+EXPORTER="$(cd "$(dirname "$0")" && pwd)/gnai-env-exporter"
+
+# Ask gnai to launch our exporter as "claude"; capture the injected proxy env.
+gnai_out="$("$GNAI" --claude-path "$EXPORTER" -q -p x 2>/dev/null)"
+while IFS= read -r line; do
+  [[ "$line" == GNAIENV\ export\ * ]] && eval "${line#GNAIENV }"
+done <<< "$gnai_out"
+
+# Belt and suspenders: never let Bedrock win once we are on the proxy.
+unset AWS_BEARER_TOKEN_BEDROCK CLAUDE_CODE_USE_BEDROCK
+
+exec "$REAL_CLAUDE" "$@"

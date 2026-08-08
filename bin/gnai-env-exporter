@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Invoked by gnai-claude as the "claude" binary. gnai has already injected the
+# GNAI proxy credentials into our environment; emit them as shell exports (on
+# stdout, prefixed with a marker) so the parent shim can capture them, then exit.
+for v in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY \
+         ANTHROPIC_CUSTOM_HEADERS NODE_EXTRA_CA_CERTS \
+         CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX \
+         CLAUDE_CODE_USE_ANTHROPIC_AWS AWS_BEARER_TOKEN_BEDROCK \
+         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC \
+         CLAUDE_CODE_ENABLE_TELEMETRY \
+         GNAI_TOKEN GNAI_URL GNAI_TEMP_WORKSPACE; do
+  printf 'GNAIENV export %s=%q\n' "$v" "${!v-}"
+done

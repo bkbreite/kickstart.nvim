@@ -23,7 +23,7 @@ return {
       end
 
       local function update_claude_settings()
-        local settings_path = vim.fn.expand('~/.claude/settings.json')
+        local settings_path = vim.fn.expand '~/.claude/settings.json'
         local settings = {}
 
         -- Read existing settings if file exists
@@ -38,8 +38,8 @@ return {
         settings.permissions.defaultMode = vim.g.codecompanion_yolo and 'bypassPermissions' or 'default'
 
         -- Write settings file
-        vim.fn.mkdir(vim.fn.expand('~/.claude'), 'p')
-        vim.fn.writefile({vim.json.encode(settings)}, settings_path)
+        vim.fn.mkdir(vim.fn.expand '~/.claude', 'p')
+        vim.fn.writefile({ vim.json.encode(settings) }, settings_path)
       end
 
       vim.api.nvim_create_user_command('YoloToggle', function()
@@ -64,7 +64,22 @@ return {
             claude_code = function()
               return require('codecompanion.adapters').extend('claude_code', {
                 handlers = {
-                  auth = function(self) return vim.env.CLAUDE_CODE_USE_BEDROCK == '1' end,
+                  -- Route the Claude Code CLI (spawned by claude-agent-acp via
+                  -- the Claude Agent SDK) through the GNAI proxy at
+                  -- gnai.intel.com instead of AWS Bedrock. The SDK execs
+                  -- CLAUDE_CODE_EXECUTABLE directly when it is not a .js file,
+                  -- so we point it at a shim that mints fresh GNAI proxy
+                  -- credentials on each launch. See ~/.config/nvim/bin/.
+                  --
+                  -- Must run in `setup` (before start_agent_process spawns the
+                  -- child); the `auth` handler fires after the process is
+                  -- already running, which is too late for env-var handoff.
+                  setup = function(self)
+                    vim.env.CLAUDE_CODE_EXECUTABLE = vim.fs.joinpath(vim.fn.stdpath 'config', 'bin', 'gnai-claude-shim')
+                    vim.env.CLAUDE_CODE_USE_BEDROCK = nil
+                    vim.env.AWS_BEARER_TOKEN_BEDROCK = nil
+                    return true
+                  end,
                 },
               })
             end,
@@ -75,7 +90,6 @@ return {
             adapter = {
               name = 'claude_code',
               -- name = 'copilot_acp',
-              -- model = 'claude-opus-4.6',
             },
             roles = {
               user = 'Brandon',
