@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+# Builds a Codex `model_catalog_json` file for the GNAI proxy.
+#
+# codex-acp only offers (and has metadata for) the models in the catalog baked
+# into its binary, so newer GNAI models are missing from the model picker and
+# trigger "Model metadata for `...` not found" when used. We extract the bundled
+# catalog from the installed codex-acp binary and build a per-adapter catalog
+# from it, so upgrading codex-acp keeps the bundled models current.
+#
+# Usage: gnai-codex-model-catalog <codex|deepseek> <codex-acp binary> <output json>
+import copy
+import json
+import sys
+
+# GNAI models added to the bundled GPT catalog for the `codex` adapter:
+# slug -> (display name, description, bundled template slug, priority).
+# Lower priority sorts earlier in the picker. GNAI doesn't publish context
+# windows; these share gpt-5.5's 272k long-context threshold, so reuse it.
+GPT_MODELS = {
+    "gpt-6.1-sol": ("GPT-6.1 Sol", "GPT-6.1 Sol via GNAI.", "gpt-5.5", -4),
+    "gpt-6-sol": ("GPT-6 Sol", "GPT-6 Sol via GNAI.", "gpt-5.5", -3),
+    "gpt-6-luna": ("GPT-6 Luna", "GPT-6 Luna via GNAI (fast, low cost).", "gpt-5.5", -2),
+    "gpt-6-astra": ("GPT-6 Astra", "GPT-6 Astra via GNAI (largest).", "gpt-5.5", -1),
+}
+
+# The only models in the `deepseek` adapter's catalog: slug -> (display name, description).
+DEEPSEEK_MODELS = {
+    "deepseek-v4-pro": ("DeepSeek V4 Pro", "DeepSeek V4 Pro via GNAI."),
+    "deepseek-v4-flash": ("DeepSeek V4 Flash", "DeepSeek V4 Flash via GNAI (fast)."),
+    "deepseek-v4-flash-0731": ("DeepSeek V4 Flash 0731", "DeepSeek V4 Flash (0731 snapshot) via GNAI."),
+}
+
+# Codex's default system prompt, used for models it has no metadata for. It is
+# stored as raw text in the binary, ending just before the next string.
+BASE_PROMPT_START = b"You are a coding agent running in the Codex CLI"
+BASE_PROMPT_END = b"to mark all steps as `completed`.\n"
+
+# Mirrors the metadata Codex falls back to for unknown models, which DeepSeek
+# has always run on, minus the warning.
+FALLBACK_METADATA = {
+    "shell_type": "default",
+    "apply_patch_tool_type": None,
+    "web_search_tool_type": "text",
+    "truncation_policy": {"mode": "bytes", "limit": 10000},
+    "supports_parallel_tool_calls": False,
+    "supports_image_detail_original": False,
+    "supports_reasoning_summaries": False,
+    "reasoning_summary_format": "none",
+    "default_reasoning_summary": "auto",
+    "default_reasoning_level": None,
+    "supported_reasoning_levels": [],
+    "support_verbosity": False,
+    "default_verbosity": None,
+    "context_window": 272000,
+    "max_context_window": 272000,
+    "auto_compact_token_limit": None,
+    "model_messages": None,
+    "experimental_supported_tools": [],
+    "supports_search_tool": False,
+    # Text-only: listing image input makes Codex send the `image_generation`
+    # tool, which DeepSeek rejects.
+    "input_modalities": ["text"],
+}
+
+# OpenAI-only extras that don't apply through the GNAI proxy.
+NON_OPENAI = {
+    "prefer_websockets": False,
+    "availability_nux": None,
+    "service_tiers": [],
+    "additional_speed_tiers": [],
+    "upgrade": None,
+}
+
+
+def extract_catalog(data):
+    anchor = data.find(b'"slug": "gpt-')
+    if anchor < 0:
+        raise SystemExit("gnai-codex-model-catalog: no bundled model catalog found")
+    start = data.rfind(b"{", 0, data.rfind(b'"models"', 0, anchor))
+    catalog, _ = json.JSONDecoder().raw_decode(data[start:].decode("utf-8", "ignore"))
+    return catalog
+
+
+def extract_base_prompt(data):
+    start = data.find(BASE_PROMPT_START)
+    end = data.find(BASE_PROMPT_END, start)
+    if start < 0 or end < 0:
+        raise SystemExit("gnai-codex-model-catalog: default base prompt not found")
+    return data[start : end + len(BASE_PROMPT_END)].decode("utf-8")
+
+
+def gpt_catalog(data):
+    catalog = extract_catalog(data)
+    by_slug = {m["slug"]: m for m in catalog["models"]}
+    for slug, (name, desc, template, priority) in GPT_MODELS.items():
+        if slug in by_slug or template not in by_slug:
+            continue
+        model = copy.deepcopy(by_slug[template])
+        model.update(NON_OPENAI, slug=slug, display_name=name, description=desc, priority=priority)
+        catalog["models"].append(model)
+    return catalog
+
+
+def deepseek_catalog(data):
+    # Any bundled entry gives the full set of fields; every value that affects
+    # behaviour is overwritten below.
+    template = extract_catalog(data)["models"][0]
+    base_prompt = extract_base_prompt(data)
+    models = []
+    for priority, (slug, (name, desc)) in enumerate(DEEPSEEK_MODELS.items()):
+        model = copy.deepcopy(template)
+        model.update(FALLBACK_METADATA)
+        model.update(
+            NON_OPENAI,
+            slug=slug,
+            display_name=name,
+            description=desc,
+            priority=priority,
+            visibility="list",
+            base_instructions=base_prompt,
+        )
+        models.append(model)
+    return {"models": models}
+
+
+CATALOGS = {"codex": gpt_catalog, "deepseek": deepseek_catalog}
+
+
+def main(kind, binary_path, out_path):
+    data = open(binary_path, "rb").read()
+    with open(out_path, "w") as f:
+        json.dump(CATALOGS[kind](data), f)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:4])

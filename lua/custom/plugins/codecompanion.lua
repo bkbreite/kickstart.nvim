@@ -22,6 +22,38 @@ return {
         return cmd
       end
 
+      -- codex-acp launched through bin/gnai-codex-acp-shim, which mints GNAI
+      -- proxy credentials and injects the `gnai` OpenAI-compatible model
+      -- provider. DeepSeek is served by GNAI on that same endpoint, so it is
+      -- just codex-acp with a different model. Each adapter's name selects
+      -- the model catalog (picker list) built by bin/gnai-codex-model-catalog.
+      -- List models with: ~/.config/dt/extensions/gnai/gnai meta models
+      local function get_gnai_codex_cmd(catalog, model)
+        local shim = vim.fs.joinpath(vim.fn.stdpath 'config', 'bin', 'gnai-codex-acp-shim')
+        local cmd = { shim, '--catalog', catalog, '-c', 'model="' .. model .. '"' }
+        if vim.g.codecompanion_yolo then
+          vim.list_extend(cmd, { '-c', 'approval_policy="never"', '-c', 'sandbox_mode="danger-full-access"' })
+        end
+        return cmd
+      end
+
+      local function gnai_codex_adapter(name, formatted_name, model)
+        return require('codecompanion.adapters').extend('codex', {
+          name = name,
+          formatted_name = formatted_name,
+          commands = {
+            default = get_gnai_codex_cmd(name, model),
+          },
+          env = {},
+          handlers = {
+            -- The shim already supplies GNAI_API_KEY to the `gnai` provider;
+            -- skip ACP authenticate (codex-acp only advertises chatgpt /
+            -- codex-api-key / openai-api-key, none of which apply here).
+            auth = function(self) return true end,
+          },
+        })
+      end
+
       local function update_claude_settings()
         local settings_path = vim.fn.expand '~/.claude/settings.json'
         local settings = {}
@@ -78,18 +110,28 @@ return {
                     vim.env.CLAUDE_CODE_EXECUTABLE = vim.fs.joinpath(vim.fn.stdpath 'config', 'bin', 'gnai-claude-shim')
                     vim.env.CLAUDE_CODE_USE_BEDROCK = nil
                     vim.env.AWS_BEARER_TOKEN_BEDROCK = nil
+                    -- Pick the model. claude-agent-acp resolves ANTHROPIC_MODEL
+                    -- first, then settings.model, then the CLI default (Opus
+                    -- 4.8). The GNAI proxy exposes claude-opus-5-5; without this
+                    -- we silently fall back to the default. Query available IDs
+                    -- with: curl -k $ANTHROPIC_BASE_URL/v1/models -H
+                    -- "Authorization: Bearer $ANTHROPIC_AUTH_TOKEN"
+                    vim.env.ANTHROPIC_MODEL = 'claude-opus-5-5'
                     return true
                   end,
                 },
               })
             end,
-          },
+            codex = function() return gnai_codex_adapter('codex', 'Codex (GNAI)', 'gpt-5.3-codex') end,
+            deepseek = function() return gnai_codex_adapter('deepseek', 'DeepSeek (GNAI)', 'deepseek-v4-pro') end,          },
         },
         interactions = {
           chat = {
             adapter = {
               name = 'claude_code',
               -- name = 'copilot_acp',
+              -- name = 'codex',
+              -- name = 'deepseek',
             },
             roles = {
               user = 'Brandon',

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Invoked by gnai-codex as the "codex" binary. gnai has already injected the
+# GNAI proxy credentials into our environment and passed its model provider
+# config as `--config key=value` arguments. Emit both on stdout (prefixed with
+# markers) so the parent shim can capture them, then exit.
+for v in GNAI_API_KEY GNAI_TOKEN GNAI_URL GNAI_TEMP_WORKSPACE \
+         CODEX_HOME NODE_EXTRA_CA_CERTS SSL_CERT_FILE; do
+  printf 'GNAIENV export %s=%q\n' "$v" "${!v-}"
+done
+
+# Forward only the --config/-c pairs; drop any trailing codex passthrough args.
+while (($#)); do
+  case "$1" in
+    --config | -c)
+      printf 'GNAIARG %q\n' "$1" "${2-}"
+      shift 2
+      ;;
+    *) shift ;;
+  esac
+done

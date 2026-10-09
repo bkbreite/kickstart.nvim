@@ -10,3 +10,12 @@ spell/
 lazy-lock.json
 
 .DS_Store
+
+# npm dependencies (e.g. the ACP adapters in lua/custom/plugins/)
+node_modules/
+
+# Keys and certificates
+*_dut
+*_dut.pub
+id_*
+*.pem

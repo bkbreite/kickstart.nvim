@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# codex-acp launcher for codecompanion.
+#
+# We use gnai-codex to mint fresh GNAI proxy credentials and the `gnai` model
+# provider config, then exec codex-acp with that env and those `--config`
+# overrides so it talks to gnai.intel.com's OpenAI-compatible endpoint. Any
+# arguments passed to this script (e.g. `-c model="deepseek-v4-pro"`) are
+# appended after GNAI's, so they win.
+set -uo pipefail
+
+GNAI="$HOME/.config/dt/extensions/gnai/gnai-codex"
+BIN_DIR="$(cd "$(dirname "$0")" && pwd)"
+REAL_CODEX_ACP="${GNAI_CODEX_ACP_REAL:-$BIN_DIR/../lua/custom/plugins/node_modules/.bin/codex-acp}"
+EXPORTER="$BIN_DIR/gnai-codex-env-exporter"
+
+# Ask gnai to launch our exporter as "codex"; capture the injected env + args.
+gnai_args=()
+gnai_out="$("$GNAI" --codex-path "$EXPORTER" -q </dev/null 2>/dev/null)"
+while IFS= read -r line; do
+  case "$line" in
+    GNAIENV\ export\ *) eval "${line#GNAIENV }" ;;
+    GNAIARG\ *) eval "gnai_args+=(${line#GNAIARG })" ;;
+  esac
+done <<< "$gnai_out"
+
+if [[ -z "${GNAI_API_KEY-}" ]]; then
+  echo "gnai-codex-acp-shim: failed to obtain GNAI credentials (try: gnai-codex --setup)" >&2
+  exit 1
+fi
+
+# Model catalog for the model picker (and model metadata), selected with a
+# leading `--catalog codex|deepseek` (default: codex). `codex` is the bundled
+# GPT catalog plus GNAI-only models (e.g. gpt-6.*); `deepseek` is just GNAI's
+# DeepSeek models. Rebuilt whenever codex-acp is updated.
+catalog_kind=codex
+if [[ "${1-}" == --catalog ]]; then
+  catalog_kind="$2"
+  shift 2
+fi
+CATALOG="${XDG_CACHE_HOME:-$HOME/.cache}/gnai-codex/model_catalog_${catalog_kind}.json"
+# .bin/codex-acp is a JS launcher; the catalog lives in the native binary.
+NATIVE_BIN="$(dirname "$(readlink -f "$REAL_CODEX_ACP")")/../../codex-acp-linux-x64/bin/codex-acp"
+if [[ -f "$NATIVE_BIN" && ( ! -s "$CATALOG" || "$NATIVE_BIN" -nt "$CATALOG" || "$BIN_DIR/gnai-codex-model-catalog" -nt "$CATALOG" ) ]]; then
+  mkdir -p "$(dirname "$CATALOG")"
+  "$BIN_DIR/gnai-codex-model-catalog" "$catalog_kind" "$NATIVE_BIN" "$CATALOG.$$" && mv "$CATALOG.$$" "$CATALOG" || rm -f "$CATALOG.$$"
+fi
+if [[ -s "$CATALOG" ]]; then
+  gnai_args+=(-c "model_catalog_json=\"$CATALOG\"")
+fi
+
+exec "$REAL_CODEX_ACP" "${gnai_args[@]}" "$@"
