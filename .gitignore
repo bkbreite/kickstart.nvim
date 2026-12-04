@@ -22,3 +22,6 @@ id_*
 
 # Python bytecode
 __pycache__/
+
+# Local lab details and internal platform workflows
+agents/local/

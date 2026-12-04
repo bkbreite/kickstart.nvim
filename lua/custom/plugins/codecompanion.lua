@@ -153,6 +153,7 @@ return {
               { path = 'CLAUDE.local.md', parser = 'claude' },
               { path = '~/.claude/CLAUDE.md', parser = 'claude' },
               '~/.config/nvim/agents/codecompanion-context.md',
+              '~/.config/nvim/agents/local/lab-context.md',
             },
             is_preset = true,
           },

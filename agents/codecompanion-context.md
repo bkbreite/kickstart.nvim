@@ -2,7 +2,7 @@ This is a basic set of instructions and tools for code companions to use to assi
 
 A user might ask your to flash the ec image on a DUT and to check boot logs for any errors this will require several pieces and here is the main things needed:
 
-1. ssh to the DUTs host machine — ask the user for the IP address and credentials, or use the configured defaults.
+1. ssh to the DUTs host machine: ask the user for the IP address and user, or use the defaults from the local lab context (see "Lab Details and Internal Platform Workflows" below).
 
 2. Copy the EC image to the DUT host this is located in the ec directory /build/zephyr/<board_name>/output/ec.bin. You probably want to put this in the ~/google_source/src/scripts directory as this is the default entry point for the cros_sdk sandbox and rename it to a unique name so it is easily identifiable by date, time, and board name for example: ec_atriarvp-rtk_2024-06-01-1200.bin with 1200 being the time in 24 hour format and 2024-06-01 being the date in year month day format.
 
@@ -19,6 +19,18 @@ A user might ask your to flash the ec image on a DUT and to check boot logs for 
 5. check the boot logs for any errors:
     the simplest way to do this is to check the ec console and send the following command to the ec console: 'powerinfo' this should return power state 7 - S0 on a successful boot
 
+6. verify the correct EC image is running:
+    send the `version` command to the ec console. This returns chip info, board ID, RO/RW versions, build timestamp, and builder identity. Confirm the build timestamp matches the time the image was built (from the zmake output). Example output:
+    ```
+    Chip:     rtk rts5915 U
+    Board:    21
+    RO:       atriarvp-rtk-0.0.0-142f11c
+    RW:       atriarvp-rtk-0.0.0-142f11c
+    Build:    atriarvp-rtk-0.0.0-142f11c 2026-04-15 12:08:37
+              brandon-breitenstein@bkbreite-dev
+    ```
+    The build timestamp and git hash should match what zmake reported. If they don't, the flash may have failed or the wrong image was used.
+
 When attached to a DUT you can also execute commands on the EC console and the user should be able to specify what those commands are and be shown the output of those commands.
 
 ## Building the EC Image
@@ -33,6 +45,12 @@ cd ~/google_tot && chromite/bin/cros_sdk -- zmake build <board_name> --clobber
 - The output image will be at `/build/zephyr/<board_name>/output/ec.bin`
 
 When a user says **"build the EC"** or **"build for `<board_name>`"**, use this command pattern automatically.
+
+
+## Lab Details and Internal Platform Workflows
+
+DUT host addresses, SSH users/keys, and internal platform workflows (UFA BIOS builds, boot-time measurement, NVL flashing) are kept in a local, untracked file: `~/.config/nvim/agents/local/lab-context.md` (loaded alongside this file when present). Helper scripts for those workflows live in `~/.config/nvim/agents/local/scripts/`. If that file is missing, ask the user for the DUT host, user, and key before connecting.
+
 
 ## Running Zephyr Tests
 
@@ -50,3 +68,11 @@ cd ~/google_tot && chromite/bin/cros_sdk -- bash -c \
 - Add `--coverage` to generate an lcov coverage report under `twister-out/coverage/`
 
 When a user says **"run tests for `<test_name>`"**, use this command pattern automatically.
+
+Here are some additional agents that you can call to assist in tasks that might need to be done they can all be found in the ~/.config/nvim/agents directory:
+
+**Coding Style Agent**: This agent can be called to check code for style issues and fix them according to the project's coding style: codestyler.md
+**Debugger Agent**: This agent can be called to assist in debugging a supplied issue description and context: debugger.md
+**Executor Agent***: This agent will complete well-defined, multi-step tasks without context from the delegating agent: executor.md
+**Research Agent**: This agent can be called to gather information efficiently while minimizing the context consumption: researcher.md
+**Planner Agent**: This agent is specialized in planning it will generate comprehensive well thought out plans for implementing tasks: planner.md
