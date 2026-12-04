@@ -628,7 +628,15 @@ require('lazy').setup({
       --  Feel free to add/remove any LSPs that you want here. They will automatically be installed.
       --  See `:help lsp-config` for information about keys and how to configure
       local servers = {
-        -- clangd = {},
+        clangd = {
+          cmd = {
+            'clangd',
+            -- cros_sdk compile_commands.json use sandbox paths; remap to the host repo
+            '--path-mappings=/mnt/host/source=/home/brandon-breitenstein/google_tot',
+            '--background-index',
+            '--header-insertion=never',
+          },
+        },
         -- gopls = {},
         -- pyright = {},
         -- rust_analyzer = {},
