@@ -12,13 +12,16 @@ GNAI="$HOME/.config/dt/extensions/gnai/gnai-claude"
 REAL_CLAUDE="${GNAI_CLAUDE_REAL:-$HOME/.local/bin/claude}"
 EXPORTER="$(cd "$(dirname "$0")" && pwd)/gnai-env-exporter"
 
-# Ask gnai to launch our exporter as "claude"; capture the injected proxy env.
-gnai_out="$("$GNAI" --claude-path "$EXPORTER" -q -p x 2>/dev/null)"
+# Ask gnai to launch our exporter as "claude"; capture the injected proxy env
+# and the CLI args gnai would pass (toolkit plugin dirs/skills, MCP, settings).
+gnai_out="$("$GNAI" --claude-path "$EXPORTER" -q 2>/dev/null)"
+gnai_args=()
 while IFS= read -r line; do
   [[ "$line" == GNAIENV\ export\ * ]] && eval "${line#GNAIENV }"
+  [[ "$line" == GNAIARG\ * ]] && eval "gnai_args+=(${line#GNAIARG })"
 done <<< "$gnai_out"
 
 # Belt and suspenders: never let Bedrock win once we are on the proxy.
 unset AWS_BEARER_TOKEN_BEDROCK CLAUDE_CODE_USE_BEDROCK
 
-exec "$REAL_CLAUDE" "$@"
+exec "$REAL_CLAUDE" "${gnai_args[@]}" "$@"

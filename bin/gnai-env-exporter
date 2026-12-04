@@ -2,6 +2,11 @@
 # Invoked by gnai-claude as the "claude" binary. gnai has already injected the
 # GNAI proxy credentials into our environment; emit them as shell exports (on
 # stdout, prefixed with a marker) so the parent shim can capture them, then exit.
+#
+# gnai also passes CLI args (--plugin-dir for toolkit skills, --mcp-config for
+# the toolkits MCP server, --settings for Skill hooks/statusline). Emit those as
+# GNAIARG lines. The config files live in /tmp and are deleted when gnai exits,
+# so copy them to a persistent cache dir and emit the copied path instead.
 for v in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY \
          ANTHROPIC_CUSTOM_HEADERS NODE_EXTRA_CA_CERTS \
          CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX \
@@ -10,4 +15,20 @@ for v in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY \
          CLAUDE_CODE_ENABLE_TELEMETRY \
          GNAI_TOKEN GNAI_URL GNAI_TEMP_WORKSPACE; do
   printf 'GNAIENV export %s=%q\n' "$v" "${!v-}"
+done
+
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/gnai-claude-shim"
+mkdir -p "$cache"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --mcp-config|--settings)
+      dst="$cache/${1#--}.json"
+      cp "$2" "$dst.$$" && mv -f "$dst.$$" "$dst"
+      printf 'GNAIARG %q\nGNAIARG %q\n' "$1" "$dst"
+      shift 2 ;;
+    --plugin-dir)
+      printf 'GNAIARG %q\nGNAIARG %q\n' "$1" "$2"
+      shift 2 ;;
+    *) shift ;;
+  esac
 done
