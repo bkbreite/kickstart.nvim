@@ -19,3 +19,6 @@ node_modules/
 *_dut.pub
 id_*
 *.pem
+
+# Python bytecode
+__pycache__/
